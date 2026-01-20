@@ -26,7 +26,7 @@ class Log(BaseModel):
     mood_name: str
     logged_date: date
     logged_datetime_utc: datetime
-    logged_timezone: str
+    logged_timezone: str | None
     created_at: datetime
 
     @computed_field
