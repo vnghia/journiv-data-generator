@@ -1,0 +1,124 @@
+# Journiv Production Docker Compose (PostgreSQL).
+# Journiv recommends using PostgreSQL based deployment over SQLite.
+#
+# Usage:
+#   docker compose up -d
+#
+# Required Environment Variables:
+#   SECRET_KEY      - Generate with: python -c "import secrets; print(secrets.token_urlsafe(32))"
+#   DOMAIN_NAME     - Needed when running in same-origin SPA mode (ENABLE_CORS=false).
+#   POSTGRES_PASSWORD - Must be provided in .env file.
+
+x-base-env: &base-env
+  REDIS_URL: redis://valkey:6379/0
+  CELERY_BROKER_URL: redis://valkey:6379/0
+  CELERY_RESULT_BACKEND: redis://valkey:6379/0
+  DB_DRIVER: postgres
+  POSTGRES_HOST: postgres
+
+x-celery-common: &celery-common
+  image: swalabtech/journiv-app:${APP_VERSION:-latest}
+  env_file: .env
+  volumes:
+    - app_data:/data
+  depends_on:
+    postgres:
+      condition: service_started
+    valkey:
+      condition: service_started
+  networks:
+    - backend
+  restart: unless-stopped
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "50m"
+      max-file: "5"
+  deploy:
+    resources:
+      limits:
+        cpus: "1.0"
+        memory: 1g
+      reservations:
+        memory: 256m
+
+x-app-common: &app-common
+  image: swalabtech/journiv-app:${APP_VERSION:-latest}
+  env_file: .env
+  volumes:
+    - app_data:/data
+  depends_on:
+    postgres:
+      condition: service_started
+    valkey:
+      condition: service_started
+  networks:
+    - backend
+  restart: unless-stopped
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "50m"
+      max-file: "5"
+
+services:
+  postgres:
+    image: postgres:18.1
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-journiv}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD} # must provide a password in .env file
+      - POSTGRES_DB=${POSTGRES_DB:-journiv_prod}
+    networks:
+      - backend
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+  valkey:
+    image: valkey/valkey:9.0-alpine
+    restart: unless-stopped
+    networks:
+      - backend
+
+  celery-worker:
+    <<: *celery-common
+    command: celery -A app.core.celery_app worker --loglevel=info
+    environment:
+      <<: *base-env
+      SERVICE_ROLE: celery-worker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+  celery-beat:
+    <<: *celery-common
+    command: celery -A app.core.celery_app beat --loglevel=info --scheduler redbeat.RedBeatScheduler
+    environment:
+      <<: *base-env
+      SERVICE_ROLE: celery-beat
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDBEAT_REDIS_URL: redis://valkey:6379/2
+
+  app:
+    <<: *app-common
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      <<: *base-env
+      SERVICE_ROLE: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      ENVIRONMENT: production
+      RATE_LIMIT_STORAGE_URI: redis://valkey:6379/1
+    networks:
+      - backend
+      - frontend
+
+volumes:
+  app_data:
+
+networks:
+  backend:
+    driver: bridge
+  frontend:
+    driver: bridge
