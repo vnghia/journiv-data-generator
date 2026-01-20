@@ -42,6 +42,13 @@ def generate(
     fill_ratio: float = 0.95,
     min_entry_tag: PositiveInt = 1,
     max_entry_tag: PositiveInt = 3,
+    media_ratio: float = 0.5,
+    min_entry_media: PositiveInt = 1,
+    max_entry_media: PositiveInt = 3,
+    min_media_width: PositiveInt = 500,
+    max_media_width: PositiveInt = 1000,
+    min_media_height: PositiveInt = 500,
+    max_media_height: PositiveInt = 1000,
 ) -> None:
     file = File(input_path)
 
@@ -52,10 +59,18 @@ def generate(
 
     entries = [
         Entry.fake(
+            file.root / "media",
             entry_date.date(),
             timezone,
             random.sample(tags, random.randint(min_entry_tag, max_entry_tag)),
             mood_name=random.choice(mood_definitions).name,
+            media_ratio=media_ratio,
+            min_entry_media=min_entry_media,
+            max_entry_media=max_entry_media,
+            min_media_width=min_media_width,
+            max_media_width=max_media_width,
+            min_media_height=min_media_height,
+            max_media_height=max_media_height,
         )
         for entry_date in rrule.rrule(rrule.DAILY, dtstart=start_date, until=end_date)
         if random.random() <= fill_ratio
